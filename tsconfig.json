@@ -13,6 +13,8 @@
 	},
 	"include": [
 		"src/**/*.ts",
+		"src/**/*.svelte",
+		"tests/paths.ts",
 		"bota.config.ts",
 		".bota/**/*.d.ts"
 	]
