@@ -1,0 +1,46 @@
+import type { RemoteForm, RemoteFormField, RemoteFormInput, RemoteQuery } from '$app/server';
+
+type Keys<T> = keyof T & string;
+type Roles<T> = { [R in Keys<T>]: T[R] extends { infer: unknown } ? R : never }[Keys<T>];
+type Routes<T> = {
+	[A in Keys<T>]: {
+		[M in Keys<T[A]>]:
+			| { path: `${A}.${M}`; node: T[A][M] }
+			| {
+					[F in Exclude<Keys<T[A][M]>, Roles<T[A][M]>>]: {
+						path: `${A}.${M}.${F}`;
+						node: T[A][M][F];
+					};
+			  }[Exclude<Keys<T[A][M]>, Roles<T[A][M]>>];
+	}[Keys<T[A]>];
+}[Keys<T>];
+export type Path<T> = Routes<T>['path'];
+export type Route<T, P extends string> = Extract<Routes<T>, { path: P }>['node'];
+export type Role<T, P extends string> = Roles<Route<T, P>>;
+type Input<T> = T extends { inferIn: infer I } ? I : T extends { infer: infer I } ? I : never;
+export type Values<T, P extends string, R extends string> = Input<
+	Route<T, P>[R & keyof Route<T, P>]
+>;
+
+export type FieldInfo = { name: string; kind: 'text' | 'number' | 'checkbox'; required: boolean };
+export type Field<V = string | number | boolean> = FieldInfo &
+	RemoteFormField<Extract<NonNullable<V>, string | number | boolean>>;
+export type Fields<V> = { [K in keyof V]-?: Field<V[K]> };
+export type RequestKey = { path: string; role: string };
+export type Payload = { id: string; body?: RemoteFormInput };
+export type Adapter<D> = {
+	describe: (
+		request: RequestKey,
+	) => Promise<FieldInfo[]> & Partial<Pick<RemoteQuery<FieldInfo[]>, 'error' | 'refresh'>>;
+	action: RemoteForm<Payload, D>;
+};
+export type FormModel<V, D = unknown> = {
+	fields: Fields<V>;
+	order: (keyof V & string)[];
+	attributes: ReturnType<Adapter<D>['action']['enhance']>;
+	readonly submitting: boolean;
+	readonly error: string | null;
+	readonly issues: string[];
+	readonly data: D | undefined;
+	submit: () => Promise<void>;
+};
