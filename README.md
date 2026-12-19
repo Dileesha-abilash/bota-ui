@@ -2,18 +2,18 @@
 
 Use a Bota CMS route and role to render a SvelteKit form. The application owns its remote functions, session checks and route permissions. Bota UI supplies reusable server helpers, a headless client and two optional Svelte components.
 
-## Try the example
+## Run with your database
 
-Use Node 24, npm and Bun. This checkout uses the published `bota-cms@0.1.2` and its compatible ArkType 2 and Drizzle versions.
+Use Node 24, npm and Bun. This checkout uses `bota-cms@0.1.2`, ArkType 2 and Drizzle. Set `DB_FILE_NAME=file:local.db` in your local `.env` for the default database. For a new database run `npx drizzle-kit push` after installation. Check [drizzle.config.ts](drizzle.config.ts) before applying schema changes to an existing database.
 
 ```sh
 npm install
 npm run dev
 ```
 
-The [demo](src/routes/+page.svelte) accepts a guest name longer than ten characters. Toggle **Show another form** to try the built-in inputs beside a custom layout. Both forms share field metadata and keep separate input values. The [demo handlers](src/routes/demo.server.ts) validate without saving a record. The SQLite test writes only to an isolated in-memory database.
+The [page](src/routes/+page.svelte) submits `usersTable.create` to the handler in [bota.config.ts](bota.config.ts). **Successful submissions write to the configured database.** The [client](src/routes/bota.client.ts) infers paths and roles directly from [the generated validators](.bota/bota.validation.generated.ts). Regenerate with `bun gen.ts` when the CMS configuration changes. Autocomplete includes configured paths even when the handler denies access, as with `post.create`.
 
-Run `npm run check`, `npx playwright install chromium`, `npm test` and `npm run build`. Set `CHROMIUM_PATH` to use an installed Chromium executable.
+Run `npm run check`, `npx playwright install chromium`, `npm test` and `npm run build`. Set `CHROMIUM_PATH` to use an installed Chromium executable. The browser test inserts a uniquely named user into the configured database, verifies the row and deletes it in a cleanup block.
 
 ## 1. Define the remote functions in your application
 
@@ -23,9 +23,10 @@ Enable SvelteKit remote functions as in [vite.config.ts](vite.config.ts). See [b
 import { form, query, getRequestEvent } from '$app/server';
 import { error, invalid } from '@sveltejs/kit';
 import { createRequestSchema, resolveValidation, extractFields, executeBota } from 'bota-ui/server';
-import { bota, publicTree } from './demo.server';
+import { bota } from '../../bota.config';
+import { validationTree } from '../../.bota/bota.validation.generated';
 
-const schemas = createRequestSchema(publicTree);
+const schemas = createRequestSchema(validationTree);
 
 function authorize(requested: string) {
   const role = getRequestEvent().locals.role ?? 'guest';
@@ -35,7 +36,7 @@ function authorize(requested: string) {
 
 export const getBotaFields = query(schemas.fields, data => {
   const role = authorize(data.role);
-  return extractFields(resolveValidation(publicTree, { ...data, role }));
+  return extractFields(resolveValidation(validationTree, { ...data, role }));
 });
 
 export const submitBotaForm = form(schemas.form, async data => {
@@ -51,7 +52,7 @@ export const submitBotaForm = form(schemas.form, async data => {
 });
 ```
 
-Replace the demo imports with your CMS instance and the portion of the generated validation tree allowed for these operations. Apply your own session, tenant and permission checks on **both** requests. A route's presence in the generated tree alone does not establish access. Check the write schema in the CMS as well. For example, the demo removes the generated ID and rejects undeclared properties for both metadata and submission.
+The application uses the role from `locals.role` and falls back to `guest`. The current CMS config inherits default database handlers for most guest operations. Review guest access and set your session and authorization policy before exposing this application. The [remote module](src/routes/bota.remote.ts) excludes database-generated IDs on create and returns a serializable insert result.
 
 - `schemas.fields` checks table, method, optional function name and role together. `resolveValidation` looks up a single validator using own properties.
 - `extractFields` converts the selected validator to plain field descriptions on demand. Only return fields the caller may see. Request-dependent validators may require your own metadata provider.
@@ -66,9 +67,9 @@ For an HTTP endpoint, validate the JSON envelope yourself and call the same serv
 // bota.client.ts
 import { createBotaClient } from 'bota-ui';
 import { getBotaFields, submitBotaForm } from './bota.remote';
-import type { publicTree } from './demo.server';
+import type { validationTree } from '../../.bota/bota.validation.generated';
 
-export const BotaClient = createBotaClient<typeof publicTree>({
+export const BotaClient = createBotaClient<typeof validationTree>({
   fields: getBotaFields,
   form: submitBotaForm
 });
@@ -94,7 +95,7 @@ The type-only import keeps the runtime validators on the server. Use `table.meth
 
 Use Svelte conditions such as `{#if client.role === 'student'}` for custom views. Override `loading()` and `error(message, retry)` on the container. Retry refreshes metadata without submitting the form.
 
-SvelteKit shares an active field query by its arguments. Each client uses its own remote form instance. When the role changes, construct a new client as shown on the demo page. If permissions vary within a role, pass a non-secret scope identifier as the third argument. Change it when the session, tenant or permissions change and discard the previous form. Avoid putting secrets in query arguments. No additional registry or persistent cache is generated.
+SvelteKit shares an active field query by its arguments. Each client uses its own remote form instance. When the role changes, construct a new client as shown on the page. If permissions vary within a role, pass a non-secret scope identifier as the third argument. Change it when the session, tenant or permissions change and discard the previous form. Avoid putting secrets in query arguments. No additional registry or persistent cache is generated.
 
 ## 4. Customize only what changes
 

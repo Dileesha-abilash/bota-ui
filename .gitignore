@@ -26,3 +26,6 @@ vite.config.ts.timestamp-*
 
 /test-results/
 /playwright-report/
+
+/local.db
+/local.db-*

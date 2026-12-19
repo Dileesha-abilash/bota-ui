@@ -2,15 +2,13 @@ import type { RemoteForm, RemoteFormField, RemoteQuery } from '$app/server';
 
 type Keys<T> = keyof T & string;
 type Roles<T> = { [R in Keys<T>]: T[R] extends { infer: unknown } ? R : never }[Keys<T>];
+type Entry<P extends string, T> = [Roles<T>] extends [never] ? never : { path: P; node: T };
 type Routes<T> = {
 	[A in Keys<T>]: {
 		[M in Keys<T[A]>]:
-			| { path: `${A}.${M}`; node: T[A][M] }
+			| Entry<`${A}.${M}`, T[A][M]>
 			| {
-					[F in Exclude<Keys<T[A][M]>, Roles<T[A][M]>>]: {
-						path: `${A}.${M}.${F}`;
-						node: T[A][M][F];
-					};
+					[F in Exclude<Keys<T[A][M]>, Roles<T[A][M]>>]: Entry<`${A}.${M}.${F}`, T[A][M][F]>;
 			  }[Exclude<Keys<T[A][M]>, Roles<T[A][M]>>];
 	}[Keys<T[A]>];
 }[Keys<T>];

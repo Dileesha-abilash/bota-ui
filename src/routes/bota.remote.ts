@@ -6,11 +6,12 @@ import {
 	extractFields,
 	resolveValidation,
 } from '../lib/server/index.js';
-import { bota, publicTree } from './demo.server';
+import { bota } from '../../bota.config';
+import { validationTree } from '../../.bota/bota.validation.generated';
 
-const schemas = createRequestSchema(publicTree);
+const schemas = createRequestSchema(validationTree);
 
-// This application exposes only publicTree. Resolve permissions again on submission.
+// Verify the requested role on both field lookup and submission.
 function authorize(requested: string) {
 	const role = getRequestEvent().locals.role ?? 'guest';
 	if (requested !== role) error(403, 'Access denied');
@@ -19,11 +20,16 @@ function authorize(requested: string) {
 
 export const getBotaFields = query(schemas.fields, (data) => {
 	const role = authorize(data.role);
-	return extractFields(resolveValidation(publicTree, { ...data, role }));
+	const fields = extractFields(resolveValidation(validationTree, { ...data, role }));
+	// The app's create routes use database-generated primary keys.
+	return data.method === 'create' ? fields.filter((field) => field.name !== 'id') : fields;
 });
 
 export const submitBotaForm = form(schemas.form, async (data) => {
 	const role = authorize(data.role);
+	if (data.method === 'create' && Object.hasOwn(data.body, 'id')) {
+		invalid('The database assigns the ID.');
+	}
 	const result = await executeBota(bota, {
 		table: data.table,
 		method: data.method,
@@ -32,5 +38,15 @@ export const submitBotaForm = form(schemas.form, async (data) => {
 	});
 	if (!result.success)
 		invalid(...result.issues.map((issue) => ({ ...issue, path: ['body', ...issue.path] })));
+	// The default libSQL insert returns a ResultSet instance, which cannot be
+	// serialized directly by the remote form transport.
+	if (
+		data.method === 'create' &&
+		!data.functionName &&
+		result.data instanceof Object &&
+		'rowsAffected' in result.data
+	) {
+		return { rowsAffected: result.data.rowsAffected };
+	}
 	return result.data;
 });

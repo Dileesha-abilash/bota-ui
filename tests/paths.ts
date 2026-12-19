@@ -19,3 +19,21 @@ const wrongUser: Values<Tree, 'usersTable.create', 'student'> = {
 	age: '30',
 	email: 'ada@example.org',
 };
+
+import type { BotaClient } from '../src/routes/bota.client.js';
+type ActualPath = Parameters<typeof BotaClient>[0];
+const routes = [
+	'users.create',
+	'users.read',
+	'users.read.getNames',
+	'usersTable.create',
+	'usersTable.read',
+	'post.create',
+	'post.read',
+] as const satisfies readonly ActualPath[];
+const noExtraRoutes: Exclude<ActualPath, (typeof routes)[number]> extends never ? true : false =
+	true;
+
+type OnlyCustom = { users: { read: Pick<Tree['users']['read'], 'getNames'> } };
+// @ts-expect-error a custom-only method has no direct validator
+const noDirectRoute: Path<OnlyCustom> = 'users.read';

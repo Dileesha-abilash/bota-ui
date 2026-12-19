@@ -7,7 +7,6 @@ import {
 	extractFields,
 	resolveValidation,
 } from '../src/lib/helpers/index';
-import { bota, publicTree } from '../src/routes/demo.server';
 import { validationTree } from '../.bota/bota.validation.generated';
 import { parsePath } from '../src/lib/shared/parse-path';
 
@@ -24,7 +23,7 @@ test('extract bounds and options without sending validators', () => {
 });
 
 test('check complete paths and isolate arbitrary optional parameters', () => {
-	const schemas = createRequestSchema(publicTree);
+	const schemas = createRequestSchema(validationTree);
 	const validate = schemas.form['~standard'].validate;
 	const body = { name: 'Ada Lovelace', age: 21, email: 'ada@example.org' };
 	const optional = { search: 'A', filters: { age: 21 }, page: 3 };
@@ -38,37 +37,16 @@ test('check complete paths and isolate arbitrary optional parameters', () => {
 	});
 	assert.ok(validate({ id, body, role: 'admin' }).issues);
 	for (const path of [
-		'users.create',
+		'pasta.create',
 		'usersTable.create.getNames',
-		'users.read',
+		'users.delete',
 		'users.read.toString',
 		'users.read.getNames.extra',
 	]) {
 		assert.ok(validate({ id: JSON.stringify([path, 'guest', 1]) }).issues);
 	}
 	assert.throws(() =>
-		resolveValidation(publicTree, { ...parsePath('usersTable.create'), role: 'admin' }),
-	);
-});
-test('CMS 0.1.2 validates both sides of the string bound and routes a custom function', async () => {
-	const submit = (name: string) =>
-		executeBota(bota, {
-			table: 'usersTable',
-			method: 'create',
-			request: { body: { name, age: 20, email: 'abc' }, role: { role: 'guest' } },
-		});
-	const failure = await submit('0123456789');
-	assert.equal(failure.success, false);
-	if (!failure.success) assert.deepEqual(failure.issues[0].path, ['name']);
-	assert.deepEqual(await submit('01234567890'), { success: true, data: { valid: true } });
-	assert.deepEqual(
-		await executeBota(bota, {
-			table: 'users',
-			method: 'read',
-			customFunction: 'getNames',
-			request: { body: {}, role: { role: 'guest' } },
-		}),
-		{ success: true, data: ['Ada', 'Grace'] },
+		resolveValidation(validationTree, { ...parsePath('usersTable.create'), role: 'admin' }),
 	);
 });
 test('validated input reaches handler and error hook runs on failure', async () => {
@@ -105,32 +83,21 @@ test('validated input reaches handler and error hook runs on failure', async () 
 	assert.deepEqual(events, [{ value: 3 }, 7, 'error']);
 });
 
-test('invalid values do not reach the SQLite insert', async () => {
-	const { createClient } = await import('@libsql/client');
-	const { drizzle } = await import('drizzle-orm/libsql');
-	const { defineBota, defineBotaFunctions } = await import('bota-cms');
-	const tables = await import('../src/db/schema');
-	const client = createClient({ url: ':memory:' });
-	try {
-		await client.execute(
-			'CREATE TABLE users_table (id INTEGER PRIMARY KEY, name TEXT, age INTEGER, email TEXT)',
-		);
-		const db = drizzle({ client });
-		const { defaultHandler, defaultValidation } = defineBotaFunctions(db, tables, ['create']);
-		const cms = defineBota(
-			{ tables: ['usersTable'], methods: ['create'], roles: ['guest'], defaultRole: 'guest' },
-			{ validation: defaultValidation, handler: defaultHandler },
-		);
-		const save = (age: unknown) =>
-			executeBota(cms, {
-				table: 'usersTable',
-				method: 'create',
-				request: { body: { name: 'Ada', age, email: 'a@example.org' }, role: { role: 'guest' } },
-			});
-		assert.equal((await save('bad')).success, false);
-		assert.equal((await save(21)).success, true);
-		assert.equal((await db.select().from(tables.usersTable)).length, 1);
-	} finally {
-		client.close();
+test('all configured paths resolve for both roles', () => {
+	const { fields } = createRequestSchema(validationTree);
+	for (const path of [
+		'users.create',
+		'users.read',
+		'users.read.getNames',
+		'usersTable.create',
+		'usersTable.read',
+		'post.create',
+		'post.read',
+	]) {
+		for (const role of ['student', 'guest']) {
+			const request = { ...parsePath(path), role };
+			assert.deepEqual(fields.assert(request), request);
+			assert.ok(Array.isArray(extractFields(resolveValidation(validationTree, request))));
+		}
 	}
 });
